@@ -1,0 +1,17 @@
+# Keys and credentials: never commit
+*.pem
+*.ppk
+.env
+credentials
+.aws/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
