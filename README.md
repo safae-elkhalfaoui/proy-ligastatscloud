@@ -22,7 +22,7 @@ La base de datos es el punto de unión: Quino escribe en ella y Safae lee de ell
 | `web/` | API Flask, `Dockerfile`, `requirements.txt`, plantilla `proy-web` | 2. Safae |
 | `infra/` | Plantilla `proy-red` y plantilla o script maestro que lo despliega todo | 3. Dani |
 | `datos/` | `SP1.csv` y los CSV partidos para las pruebas | todos |
-| `docs/` | Plan de trabajo, reparto de roles, diagrama, capturas y memoria | todos |
+| `memoria/` | Diagrama, capturas y el documento de la memoria | todos |
 
 Cada uno trabaja **solo en su carpeta**. Si necesitas cambiar algo de la carpeta de otro, avísale antes por el grupo.
 
@@ -55,7 +55,7 @@ Cada uno trabaja **solo en su carpeta**. Si necesitas cambiar algo de la carpeta
    ```
 4. Si `git push` falla diciendo que hay cambios nuevos, haz `git pull`, después `git push` otra vez.
 
-**Mensajes de commit:** empieza por tu parte (`pipeline:`, `web:`, `infra:`, `datos:`, `docs:`) y di qué has hecho en una frase. Así se ve rápido quién ha cambiado qué.
+**Mensajes de commit:** empieza por tu parte (`pipeline:`, `web:`, `infra:`, `datos:`, `memoria:`) y di qué has hecho en una frase. Así se ve rápido quién ha cambiado qué.
 
 **Sube a menudo:** mejor muchos commits pequeños que uno enorme el último día.
 
