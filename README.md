@@ -26,6 +26,32 @@ La base de datos es el punto de unión: Quino escribe en ella y Safae lee de ell
 
 Cada uno trabaja **solo en su carpeta**. Si necesitas cambiar algo de la carpeta de otro, avísale antes por el grupo.
 
+## Datos
+
+`datos/SP1.csv` es el fichero original de Football-Data, temporada 2023-2024 de Primera División, sin modificar. Fuente: http://www.football-data.co.uk/mmz4281/2324/SP1.csv (en algunas redes con cortafuegos la web está bloqueada; si pasa, se baja con otra red).
+
+- **380 partidos**, de agosto de 2023 a mayo de 2024. No hay partidos en junio ni julio.
+- Tiene 105 columnas, pero solo usamos 5: `Date` (DD/MM/AAAA), `HomeTeam`, `AwayTeam`, `FTHG` y `FTAG`.
+- Sin filas vacías ni partidos repetidos.
+
+| Mes | Partidos |
+|---|---|
+| ago 2023 | 30 |
+| sep 2023 | 44 |
+| oct 2023 | 35 |
+| nov 2023 | 30 |
+| dic 2023 | 41 |
+| ene 2024 | 39 |
+| feb 2024 | 40 |
+| mar 2024 | 39 |
+| abr 2024 | 32 |
+| may 2024 | 50 |
+
+Datos útiles para las pruebas:
+- **29 partidos tienen 6 o más goles.** Si se sube el fichero entero, llegan 29 correos de alarma. Para probar la alarma es mejor un CSV pequeño con uno o dos de esos partidos (por ejemplo `24/05/2024,Girona,Granada,7,0`).
+- **`/goalsdiff` de agosto de 2023 tiene que dar `null`**, porque no hay datos de julio.
+- Los CSV partidos para las pruebas se guardan también en `datos/`, cada uno con la cabecera.
+
 ## Primera vez: descargar el repositorio
 
 1. Acepta la invitación de GitHub que te llega al correo.
