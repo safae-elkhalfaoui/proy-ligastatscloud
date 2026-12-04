@@ -23,6 +23,14 @@ def mes_anterior(mes):
     return f"{anio}-{numero_mes - 1:02d}"
 
 
+def mes_siguiente(mes):                                                     # el inverso de mes_anterior: hace falta para propagar el goalsdiff
+    anio, numero_mes = mes.split("-")
+    anio, numero_mes = int(anio), int(numero_mes)
+    if numero_mes == 12:
+        return f"{anio + 1}-01"
+    return f"{anio}-{numero_mes + 1:02d}"
+
+
 def recalcular_mes(mes):                                                    # recorre TODOS los partidos de ese mes ya guardados en DynamoDB
     respuesta = tabla_partidos.query(
         KeyConditionExpression=boto3.dynamodb.conditions.Key("mes").eq(mes)
@@ -30,6 +38,9 @@ def recalcular_mes(mes):                                                    # re
     partidos = respuesta["Items"]
 
     total_partidos = len(partidos)
+    if total_partidos == 0:                                                 # mes sin partidos todavía (p.ej. el siguiente aún no se ha cargado): no escribimos nada
+        return
+
     suma_goles = sum(int(p["goles_local"]) + int(p["goles_visitante"]) for p in partidos)
     victorias_locales = sum(1 for p in partidos if int(p["goles_local"]) > int(p["goles_visitante"]))
     maximo = max((int(p["goles_local"]) + int(p["goles_visitante"]) for p in partidos), default=0)
@@ -77,7 +88,11 @@ def lambda_handler(event, context):
 
         meses_tocados.add(nuevo["mes"])
 
-    for mes in sorted(meses_tocados):                                       # orden para que el goalsdiff del mes siguiente vea el anterior ya actualizado
+    meses_a_recalcular = set(meses_tocados)
+    for mes in meses_tocados:                                               # si un mes cambia su máximo, el goalsdiff del mes siguiente también puede cambiar
+        meses_a_recalcular.add(mes_siguiente(mes))
+
+    for mes in sorted(meses_a_recalcular):                                  # orden cronológico para que cada mes vea el anterior ya actualizado
         recalcular_mes(mes)
 
     return {"statusCode": 200, "meses_actualizados": list(meses_tocados)}
