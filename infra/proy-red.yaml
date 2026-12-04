@@ -1,0 +1,144 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Infraestructura de red base para LigaStatsCloud 
+
+Parameters:
+  AppPort:
+    Type: Number
+    Default: 5000
+    Description: Puerto en el que escucha el contenedor Flask en ECS
+
+Resources:
+  ProyVPC: #Nube virtual privada con rango de direcciones 192.168.0.0/16
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 192.168.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: proy-vpc
+
+  ProyIGW: #Gateway entre nuestra VPC e Internet 
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: proy-igw
+
+  ProyVPCGatewayAttachment: #Conexión entre la VPC y la gateway
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref ProyVPC
+      InternetGatewayId: !Ref ProyIGW
+    
+  ProyPublicRouteTable: #Tabla de rutas de la VPC
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref ProyVPC
+      Tags:
+        - Key: Name
+          Value: proy-public-rtb
+
+  ProyPublicRoute: #Ruta hacia la Internet Gateway
+    Type: AWS::EC2::Route
+    DependsOn: ProyVPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref ProyPublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref ProyIGW
+
+  ProyPublicSubnet1: #primera subred pública en us-east-1a dentro de la VPC
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref ProyVPC
+      CidrBlock: 192.168.1.0/24
+      AvailabilityZone: us-east-1a
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: proy-public-subnet-1
+  
+  ProyPublicSubnet2: #Segunda subred pública de la VPC, esta en us-east-1b
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref ProyVPC
+      CidrBlock: 192.168.2.0/24
+      AvailabilityZone: us-east-1b
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: proy-public-subnet-2
+
+  ProyPublicSubnet1RTAssoc: #Introducimos la primera subred a la tabla de rutas de la VPC
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref ProyPublicSubnet1
+      RouteTableId: !Ref ProyPublicRouteTable
+
+  ProyPublicSubnet2RTAssoc: #Introducimos la segunda subred a la tabla de rutas de la VPC
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref ProyPublicSubnet2
+      RouteTableId: !Ref ProyPublicRouteTable
+
+  ProyALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: proy-alb-sg
+      GroupDescription: Permite que entre trafico HTTP al balanceador de cargas desde Internet
+      VpcId: !Ref ProyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: proy-alb-sg
+
+  ProyECSTaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: proy-ecs-task-sg
+      GroupDescription: Permite trafico desde el balanceador de cargas hacia las tareas ECS Flask
+      VpcId: !Ref ProyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref AppPort
+          ToPort: !Ref AppPort
+          SourceSecurityGroupId: !Ref ProyALBSecurityGroup
+      Tags:
+        - Key: Name
+          Value: proy-ecs-task-sg
+
+# Tablon de anuncios: exporta los IDs generados para que Safae los importe con !ImportValue
+Outputs:
+  VpcId:
+    Description: ID de la VPC 
+    Value: !Ref ProyVPC
+    Export:
+      Name: proy-vpc-id
+
+  PublicSubnet1Id:
+    Description: ID de la subred publica 1 
+    Value: !Ref ProyPublicSubnet1
+    Export:
+      Name: proy-public-subnet-1
+
+  PublicSubnet2Id:
+    Description: ID de la subred publica 2 
+    Value: !Ref ProyPublicSubnet2
+    Export:
+      Name: proy-public-subnet-2
+
+  ALBSecurityGroupId:
+    Description: ID del Security Group del balanceador de cargas
+    Value: !Ref ProyALBSecurityGroup
+    Export:
+      Name: proy-alb-sg
+
+  ECSTaskSecurityGroupId:
+    Description: ID del Security Group de las tareas ECS
+    Value: !Ref ProyECSTaskSecurityGroup
+    Export:
+      Name: proy-ecs-task-sg
