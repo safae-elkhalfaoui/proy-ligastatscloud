@@ -81,6 +81,15 @@ Resources:
       SubnetId: !Ref ProyPublicSubnet2
       RouteTableId: !Ref ProyPublicRouteTable
 
+  ProyDynamoDBEndpoint: #Acceso de las tareas ECS a DynamoDB sin salir a Internet (las tareas no tienen IP publica)
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref ProyVPC
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.dynamodb
+      VpcEndpointType: Gateway
+      RouteTableIds:
+        - !Ref ProyPublicRouteTable
+
   ProyALBSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
