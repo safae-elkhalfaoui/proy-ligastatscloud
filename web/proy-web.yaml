@@ -1,0 +1,277 @@
+AWSTemplateFormatVersion: 2010-09-09
+Description: >-
+  Proyecto LigaStatsCloud: ECS cluster, load balancer and service with auto
+  scaling for the web API. The network is imported from the proy-red stack.
+
+# This template creates:
+#   ECS Cluster (proy-ecs-cluster)
+#   Launch Template and Auto Scaling Group (EC2 instances of the cluster)
+#   Capacity Provider
+#   Task Definition (proy-task)
+#   Application Load Balancer, Target Group and Listener
+#   ECS Service (proy-ecs-service)
+#   Service Auto Scaling (requests per target)
+
+######################
+# Parameters section
+######################
+
+Parameters:
+
+  ContainerImage:
+    Description: URI of the image in ECR (proy-repo).
+    Type: String
+
+  StatsTable:
+    Description: DynamoDB table with the stats of each month.
+    Type: String
+    Default: proy-agregados
+
+  DesiredCount:
+    Description: Number of tasks of the service.
+    Type: Number
+    Default: 2
+
+  MinSize:
+    Description: Minimum number of instances and tasks.
+    Type: Number
+    Default: 2
+
+  MaxSize:
+    Description: Maximum number of instances and tasks.
+    Type: Number
+    Default: 4
+
+  ECSAMIID:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id
+
+######################
+# Resources section
+######################
+
+Resources:
+
+  ## ECS Cluster
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: proy-ecs-cluster
+
+  ## Launch Template and Auto Scaling Group
+
+  InstanceLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: proy-instance-template
+      LaunchTemplateData:
+        InstanceType: t2.micro
+        ImageId: !Ref ECSAMIID
+        IamInstanceProfile:
+          Name: LabInstanceProfile
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            AssociatePublicIpAddress: true
+            DeleteOnTermination: true
+            Groups:
+              - Fn::ImportValue: proy-ecs-task-sg
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            #register the instance in the cluster
+            echo ECS_CLUSTER=${Cluster} >> /etc/ecs/ecs.config
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: proy-ecs-instance
+
+  AutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: proy-ecs-asg
+      MinSize: !Ref MinSize
+      MaxSize: !Ref MaxSize
+      DesiredCapacity: !Ref MinSize
+      LaunchTemplate:
+        LaunchTemplateId: !Ref InstanceLaunchTemplate
+        Version: !GetAtt InstanceLaunchTemplate.LatestVersionNumber
+      VPCZoneIdentifier:
+        - Fn::ImportValue: proy-public-subnet-1
+        - Fn::ImportValue: proy-public-subnet-2
+      Tags:
+        - Key: Name
+          Value: proy-ecs-instance
+          PropagateAtLaunch: true
+
+  ## Capacity Provider
+
+  CapacityProvider:
+    Type: AWS::ECS::CapacityProvider
+    Properties:
+      Name: proy-capacity-provider
+      AutoScalingGroupProvider:
+        AutoScalingGroupArn: !Ref AutoScalingGroup
+        ManagedScaling:
+          Status: ENABLED
+          TargetCapacity: 100
+        ManagedTerminationProtection: DISABLED
+
+  ClusterCapacityProviderAssociation:
+    Type: AWS::ECS::ClusterCapacityProviderAssociations
+    Properties:
+      Cluster: !Ref Cluster
+      CapacityProviders:
+        - !Ref CapacityProvider
+      DefaultCapacityProviderStrategy:
+        - CapacityProvider: !Ref CapacityProvider
+          Weight: 1
+
+  ## Task Definition
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: proy-task
+      RequiresCompatibilities:
+        - EC2
+      NetworkMode: awsvpc
+      Cpu: '256'
+      Memory: '256'
+      ExecutionRoleArn: !Sub 'arn:aws:iam::${AWS::AccountId}:role/LabRole'
+      TaskRoleArn: !Sub 'arn:aws:iam::${AWS::AccountId}:role/LabRole'
+      ContainerDefinitions:
+        - Name: proy-container
+          Image: !Ref ContainerImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: 5000
+              Protocol: tcp
+          Environment:
+            - Name: STATS_TABLE
+              Value: !Ref StatsTable
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
+
+  ## Load Balancer
+
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: proy-alb
+      Type: application
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      Subnets:
+        - Fn::ImportValue: proy-public-subnet-1
+        - Fn::ImportValue: proy-public-subnet-2
+      SecurityGroups:
+        - Fn::ImportValue: proy-alb-sg
+      Tags:
+        - Key: Name
+          Value: proy-alb
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: proy-target-group
+      TargetType: ip
+      Protocol: HTTP
+      Port: 5000
+      VpcId:
+        Fn::ImportValue: proy-vpc-id
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /
+      HealthCheckIntervalSeconds: 6
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher:
+        HttpCode: '200'
+
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  ## ECS Service
+
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - Listener
+      - ClusterCapacityProviderAssociation
+    Properties:
+      ServiceName: proy-ecs-service
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref TaskDefinition
+      DesiredCount: !Ref DesiredCount
+      SchedulingStrategy: REPLICA
+      CapacityProviderStrategy:
+        - CapacityProvider: !Ref CapacityProvider
+          Weight: 1
+      HealthCheckGracePeriodSeconds: 60
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets:
+            - Fn::ImportValue: proy-public-subnet-1
+            - Fn::ImportValue: proy-public-subnet-2
+          SecurityGroups:
+            - Fn::ImportValue: proy-ecs-task-sg
+      LoadBalancers:
+        - ContainerName: proy-container
+          ContainerPort: 5000
+          TargetGroupArn: !Ref TargetGroup
+
+  ## Service Auto Scaling
+
+  ScalableTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    DependsOn: Service
+    Properties:
+      ServiceNamespace: ecs
+      ResourceId: !Sub 'service/${Cluster}/proy-ecs-service'
+      ScalableDimension: ecs:service:DesiredCount
+      MinCapacity: !Ref MinSize
+      MaxCapacity: !Ref MaxSize
+
+  ScalingPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: proy-request-scaling
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref ScalableTarget
+      TargetTrackingScalingPolicyConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ALBRequestCountPerTarget
+          ResourceLabel: !Join
+            - '/'
+            - - !GetAtt LoadBalancer.LoadBalancerFullName
+              - !GetAtt TargetGroup.TargetGroupFullName
+        TargetValue: 50
+        ScaleInCooldown: 60
+        ScaleOutCooldown: 60
+
+######################
+# Outputs section
+######################
+
+Outputs:
+
+  LoadBalancerDNS:
+    Description: DNS of proy-alb
+    Value: !GetAtt LoadBalancer.DNSName
+
+  ClusterName:
+    Description: ECS cluster name
+    Value: !Ref Cluster
+
+  ServiceName:
+    Description: ECS service name
+    Value: !GetAtt Service.Name
