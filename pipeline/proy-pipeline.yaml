@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  LigaStatsCloud - Rol 1 (pipeline y alarma).
+  Crea el pipeline completo: bucket S3 de datos, tablas DynamoDB (con Streams),
+  las Lambdas de ingesta y agregados, y el tema SNS de la alarma.
+  El codigo de las Lambdas se lee de un bucket S3 que ya tiene que existir
+  (no lo crea esta plantilla), con los .zip subidos antes de lanzar el stack.
+
+Parameters:
+  EmailAlarma:
+    Type: String
+    Description: >
+      Email al que llegan los avisos de partidos con 6 o mas goles.
+      Mientras no entreguemos, uno nuestro; antes de entregar, el del profesor.
+
+  CodeBucket:
+    Type: String
+    Description: >
+      Bucket S3 (ya existente) donde estan subidos los .zip del codigo de las
+      dos Lambdas. No es el bucket de datos: ese lo crea esta misma plantilla.
+
+  CodeKeyIngesta:
+    Type: String
+    Default: ingesta.zip
+    Description: Ruta (key) del .zip de la Lambda de ingesta dentro de CodeBucket.
+
+  CodeKeyAgregados:
+    Type: String
+    Default: agregados.zip
+    Description: Ruta (key) del .zip de la Lambda de agregados dentro de CodeBucket.
+
+Resources:
+
+  # --- Tablas DynamoDB ---
+
+  TablaPartidos:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: proy-partidos
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: mes
+          AttributeType: S
+        - AttributeName: clave
+          AttributeType: S
+      KeySchema:
+        - AttributeName: mes
+          KeyType: HASH
+        - AttributeName: clave
+          KeyType: RANGE
+      StreamSpecification:
+        # NEW_AND_OLD_IMAGES: la Lambda de agregados necesita comparar el
+        # valor viejo y el nuevo para decidir si hay que avisar y recalcular.
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  TablaAgregados:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: proy-agregados
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: mes
+          AttributeType: S
+      KeySchema:
+        - AttributeName: mes
+          KeyType: HASH
+
+  # --- Alarma por email (SNS) ---
+
+  TemaAlarma:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: proy-alarma-goles
+
+  SuscripcionAlarma:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref TemaAlarma
+      Protocol: email
+      Endpoint: !Ref EmailAlarma
+
+  # --- Lambdas ---
+  # El Role usa LabRole directamente: en AWS Academy no se pueden crear roles IAM propios.
+
+  FuncionIngesta:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: proy-ingesta
+      Runtime: python3.12
+      Handler: ingesta.lambda_handler
+      Role: !Sub arn:aws:iam::${AWS::AccountId}:role/LabRole
+      Timeout: 30
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKeyIngesta
+
+  FuncionAgregados:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: proy-agregados
+      Runtime: python3.12
+      Handler: agregados.lambda_handler
+      Role: !Sub arn:aws:iam::${AWS::AccountId}:role/LabRole
+      Timeout: 30
+      Environment:
+        Variables:
+          TOPIC_ARN: !Ref TemaAlarma
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKeyAgregados
+
+  # Conecta el Stream de proy-partidos con la Lambda de agregados.
+  MapeoStream:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt TablaPartidos.StreamArn
+      FunctionName: !Ref FuncionAgregados
+      StartingPosition: LATEST
+
+  # Permiso para que el propio bucket S3 pueda invocar la Lambda de ingesta.
+  PermisoS3InvocaIngesta:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref FuncionIngesta
+      Principal: s3.amazonaws.com
+      SourceArn: !Sub arn:aws:s3:::proy-ligastatscloud-${AWS::AccountId}
+      SourceAccount: !Ref AWS::AccountId
+
+  # --- Bucket de datos (donde se sube el CSV) ---
+  # DependsOn es importante: el permiso de arriba tiene que existir antes de
+  # que el bucket intente usarlo en su notificacion.
+  BucketDatos:
+    Type: AWS::S3::Bucket
+    DependsOn: PermisoS3InvocaIngesta
+    Properties:
+      BucketName: !Sub proy-ligastatscloud-${AWS::AccountId}
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt FuncionIngesta.Arn
+
+Outputs:
+  NombreBucketDatos:
+    Description: Bucket donde subir el CSV para disparar el pipeline.
+    Value: !Ref BucketDatos
+
+  ArnTemaAlarma:
+    Description: ARN del tema SNS de la alarma.
+    Value: !Ref TemaAlarma
