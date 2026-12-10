@@ -56,7 +56,9 @@ ESTADO=$(aws lambda list-event-source-mappings --region $REGION --function-name 
 echo "Estado: $ESTADO"
 if [ "$ESTADO" = "Disabled" ]; then
   aws lambda update-event-source-mapping --region $REGION --uuid $UUID --enabled >/dev/null
-  echo "Conexion reactivada."
+  # lo que se escribe en la tabla mientras la conexion vuelve a arrancar se pierde, asi que esperamos
+  echo "Conexion reactivada. Esperando 90 s a que vuelva a leer el Stream..."
+  sleep 90
 fi
 
 echo "== 6. Salidas"

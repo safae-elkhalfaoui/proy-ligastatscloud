@@ -46,7 +46,7 @@ def recalcular_mes(mes):                                                    # re
     maximo = max((int(p["goles_local"]) + int(p["goles_visitante"]) for p in partidos), default=0)
 
     anterior = mes_anterior(mes)
-    item_anterior = tabla_agregados.get_item(Key={"mes": anterior}).get("Item")
+    item_anterior = tabla_agregados.get_item(Key={"mes": anterior}, ConsistentRead=True).get("Item")  # lectura fuertemente consistente: si el mes anterior se acaba de recalcular en esta misma ejecución, no nos vale un dato "casi al día"
     goalsdiff = None if item_anterior is None else maximo - int(item_anterior["maximo"])
 
     item_nuevo = {
