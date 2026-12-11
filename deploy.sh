@@ -23,7 +23,7 @@ aws cloudformation deploy \
   --no-fail-on-empty-changeset
 
 
-echo "Desplegando pipeline de datos (Quino)"
+echo "Desplegando pipeline de datos (Joaquín)"
 
 bash pipeline/desplegar_pipeline.sh "$EMAIL"
 
